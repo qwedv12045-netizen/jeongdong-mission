@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="robots" content="noindex">
+<title>정동 미션 현황판</title>
+<link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{--brick:#b0442f;--ink:#2a1d1a;--soft:#7a645e;--line:#ecdcd6;--ok:#2f8a4f;--warn:#c2361f;--sun:#ffc93c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;font:16px/1.5 "Noto Sans KR",system-ui,sans-serif;color:var(--ink);background:#faf6f4}
+h1,h2{font-family:Jua,sans-serif;font-weight:400;margin:0;line-height:1.1}
+header{background:var(--brick);color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+header h1{font-size:28px}
+.live{font-size:14px;background:rgb(255 255 255/.18);padding:4px 10px;border-radius:99px}
+#map{height:46vh;min-height:280px}
+.wrap{max-width:900px;margin:0 auto;padding:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px}
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.top h2{font-size:24px}
+.prog{height:10px;background:var(--line);border-radius:99px;overflow:hidden;margin:8px 0}
+.prog i{display:block;height:100%;background:var(--brick)}
+.muted{color:var(--soft);font-size:14px}
+.bad{color:var(--warn);font-weight:700}.good{color:var(--ok);font-weight:700}
+.row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+button,.btn{font:inherit;font-weight:700;border:0;border-radius:12px;min-height:44px;padding:8px 14px;cursor:pointer;background:var(--brick);color:#fff;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;flex:1}
+.ghost{background:#fff;color:var(--ink);border:2px solid var(--line)}
+.call{background:var(--ok)}
+.pin{max-width:360px;margin:15vh auto;padding:20px}
+input{font:inherit;font-size:20px;width:100%;min-height:50px;padding:8px 12px;border:2px solid var(--line);border-radius:12px;margin:12px 0;text-align:center;letter-spacing:6px}
+.tag{background:var(--brick);color:#fff;font-family:Jua,sans-serif;font-size:15px;padding:3px 9px;border-radius:10px;white-space:nowrap;box-shadow:0 2px 6px rgb(0 0 0/.3);border:2px solid #fff}
+.tag.old{background:#888}
+#qr{display:grid;place-items:center;padding:10px;background:#fff}
+#qr img,#qr canvas{width:220px;height:220px}
+body{padding-bottom:env(safe-area-inset-bottom)}
+@media(min-width:900px) and (orientation:landscape){
+ #app:not([hidden]){display:grid;grid-template-columns:minmax(0,1.4fr) minmax(320px,1fr);grid-template-rows:auto 1fr;height:100dvh}
+ #app header{grid-column:1/-1}
+ #map{height:auto;min-height:0}
+ #app .wrap{max-width:none;overflow-y:auto;margin:0}
+ .grid{grid-template-columns:1fr}
+}
+@media(min-width:700px) and (orientation:portrait){#map{height:50vh}.grid{grid-template-columns:1fr 1fr}}
+.sheet{position:fixed;inset:0;background:rgb(0 0 0/.5);display:none;align-items:center;justify-content:center;z-index:2000;padding:16px}
+.sheet.on{display:flex}
+</style>
+</head>
+<body>
+<div id="gate" class="card pin">
+  <h2>현황판 비밀번호</h2>
+  <input id="pin" type="password" inputmode="numeric" autocomplete="off" aria-label="비밀번호">
+  <button id="enter" type="button" style="width:100%">들어가기</button>
+  <p id="pinMsg" class="bad"></p>
+</div>
+<div id="app" hidden>
+  <header><h1>정동 미션 현황판</h1><span class="live" id="live">연결 중…</span></header>
+  <div id="map"></div>
+  <div class="wrap">
+    <p class="muted">회색 조는 3분 넘게 위치가 안 들어온 조예요. 조 폰 화면이 꺼졌을 수 있으니 전화해 보세요.</p>
+    <div class="grid" id="teams"></div>
+    <div class="row" style="margin-top:18px">
+      <button class="ghost" id="showQr" type="button">아이들 입장 QR 보기</button>
+      <button class="ghost" id="fit" type="button">모든 조 지도에 맞추기</button>
+      <button class="ghost" id="wipe" type="button">여행 끝: 기록 모두 지우기</button>
+    </div>
+  </div>
+</div>
+<div class="sheet" id="qrSheet"><div class="card" style="max-width:320px;text-align:center">
+  <h2>아이들 입장 QR</h2><div id="qr"></div><p class="muted" id="qrUrl" style="word-break:break-all"></p>
+  <button class="ghost" id="qrClose" type="button" style="width:100%">닫기</button></div></div>
+<div class="sheet" id="wipeSheet"><div class="card" style="max-width:320px">
+  <h2>기록을 지울까요?</h2><p>모든 조의 진행 상황과 위치 기록이 지워져요. 되돌릴 수 없어요.</p>
+  <div class="row"><button class="ghost" id="wipeNo" type="button">취소</button><button id="wipeYes" type="button" style="background:var(--warn)">지우기</button></div></div></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore, collection, onSnapshot, deleteDoc, doc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { firebaseConfig, ADMIN_PIN, TEAM_PHONES } from "./config.js";
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const CHURCH = [37.5664, 126.9712];
+let map, markers = {}, teams = {}, db, ids = [];
+
+function gate() {
+  let ok = false; try { ok = sessionStorage.getItem("jd-admin") === "1"; } catch (e) {}
+  if (ok) return start();
+  const go = () => { if ($("#pin").value === ADMIN_PIN) { try { sessionStorage.setItem("jd-admin", "1"); } catch (e) {} start(); } else $("#pinMsg").textContent = "비밀번호가 달라요"; };
+  $("#enter").onclick = go; $("#pin").onkeydown = e => { if (e.key === "Enter") go(); };
+}
+
+function ago(ms) {
+  if (!ms) return null; const s = Math.round((Date.now() - ms) / 1000);
+  return s < 60 ? `${s}초 전` : s < 3600 ? `${Math.floor(s / 60)}분 전` : `${Math.floor(s / 3600)}시간 전`;
+}
+
+function render() {
+  ids = Object.keys(teams).sort();
+  $("#teams").innerHTML = ids.length ? ids.map(id => {
+    const t = teams[id]; const n = t.next || 0, tot = t.total || 10;
+    const age = t.posAt ? Date.now() - t.posAt : Infinity; const stale = age > 180000;
+    const ph = (TEAM_PHONES[id] || "").replace(/[^0-9+]/g, "");
+    return `<div class="card"><div class="top"><h2>${esc(t.name || id)}</h2><span class="${n >= tot ? "good" : ""}">${n}/${tot}</span></div>
+      <div class="prog"><i style="width:${Math.min(100, n / tot * 100)}%"></i></div>
+      <div>도장 ${(t.done || []).length}개 · 다음: ${esc(t.nextPlace || "-")}</div>
+      <div class="${stale ? "bad" : "muted"}">📍 ${t.posAt ? "위치 " + ago(t.posAt) : "위치 없음"}${t.pos && t.pos.acc ? ` (오차 약 ${esc(t.pos.acc)}m)` : ""}</div>
+      <div class="row">${t.pos ? `<button class="ghost" data-go="${esc(id)}" type="button">지도에서 보기</button>` : ""}
+      ${ph ? `<a class="btn call" href="tel:${ph}">전화</a>` : ""}</div></div>`;
+  }).join("") : `<div class="card muted">아직 접속한 조가 없어요. 아이들이 QR로 들어와 조를 고르면 여기에 나타나요.</div>`;
+  document.querySelectorAll("[data-go]").forEach(b => b.onclick = () => { const t = teams[b.dataset.go]; map.setView([t.pos.lat, t.pos.lng], 18); window.scrollTo({ top: 0, behavior: "smooth" }); });
+  for (const id of ids) {
+    const t = teams[id]; if (!t.pos) continue;
+    const stale = !t.posAt || Date.now() - t.posAt > 180000;
+    const icon = L.divIcon({ className: "", html: `<span class="tag${stale ? " old" : ""}">${esc(t.name || id)} ${t.next || 0}/${t.total || 10}</span>`, iconAnchor: [30, 14] });
+    if (markers[id]) markers[id].setLatLng([t.pos.lat, t.pos.lng]).setIcon(icon);
+    else markers[id] = L.marker([t.pos.lat, t.pos.lng], { icon }).addTo(map);
+  }
+  for (const id of Object.keys(markers)) if (!teams[id] || !teams[id].pos) { map.removeLayer(markers[id]); delete markers[id]; }
+}
+
+function start() {
+  $("#gate").hidden = true; $("#app").hidden = false;
+  map = L.map("map").setView(CHURCH, 17);
+  addEventListener("resize", () => map.invalidateSize());
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+  L.circleMarker(CHURCH, { radius: 8, color: "#b0442f" }).addTo(map).bindTooltip("정동제일교회");
+  if (!firebaseConfig.projectId) { $("#live").textContent = "Firebase 설정 전"; render(); return; }
+  db = getFirestore(initializeApp(firebaseConfig));
+  onSnapshot(collection(db, "teams"), snap => {
+    teams = {}; snap.forEach(d => { teams[d.id] = d.data(); });
+    $("#live").textContent = "실시간 연결됨"; render();
+  }, err => { $("#live").textContent = "연결 오류: 설정을 확인해 주세요"; console.warn(err); });
+  setInterval(render, 30000);
+}
+
+$("#fit").onclick = () => { const pts = ids.filter(id => teams[id].pos).map(id => [teams[id].pos.lat, teams[id].pos.lng]); if (pts.length) map.fitBounds(pts, { padding: [40, 40], maxZoom: 18 }); };
+$("#showQr").onclick = () => {
+  const url = new URL("./", location.href).href; $("#qr").innerHTML = ""; $("#qrUrl").textContent = url;
+  new QRCode($("#qr"), { text: url, width: 440, height: 440, correctLevel: QRCode.CorrectLevel.M }); $("#qrSheet").classList.add("on");
+};
+$("#qrClose").onclick = () => $("#qrSheet").classList.remove("on");
+$("#wipe").onclick = () => $("#wipeSheet").classList.add("on");
+$("#wipeNo").onclick = () => $("#wipeSheet").classList.remove("on");
+$("#wipeYes").onclick = async () => { if (db) for (const id of Object.keys(teams)) { try { await deleteDoc(doc(db, "teams", id)); } catch (e) {} } $("#wipeSheet").classList.remove("on"); };
+gate();
+</script>
+</body>
+</html>

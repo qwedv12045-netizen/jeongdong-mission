@@ -148,8 +148,27 @@ async function loadRoster(){
 }
 await loadRoster();
 let team=store.get("jd-team",null);
-{const q=new URLSearchParams(location.search).get("team");if(q&&TEAMS.some(t=>t.id===q)){team=q;store.set("jd-team",q)}if(q)history.replaceState(null,"",location.pathname+location.hash)}
+/* 폰마다 번호를 하나 만들어 선생님 현황판의 "배정 대기"에 올려요. 선생님이 조를 정하면 자동으로 그 조로 들어가요. */
+const FSB=firebaseConfig&&firebaseConfig.projectId?`https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/(default)/documents`:null, FSK=`key=${firebaseConfig&&firebaseConfig.apiKey}`;
+let dev=store.get("jd-dev",null);if(!dev){dev=Math.random().toString(36).slice(2,10)+Date.now().toString(36);store.set("jd-dev",dev)}
+let myName=store.get("jd-name","");
+async function devSave(){
+  if(!FSB||!myName)return false;
+  try{const r=await fetch(`${FSB}/devices/${dev}?${FSK}&updateMask.fieldPaths=name&updateMask.fieldPaths=at`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({fields:{name:{stringValue:myName},at:{integerValue:String(Date.now())}}})});return r.ok}catch(e){return false}
+}
+async function devPoll(){
+  if(!FSB||!myName)return;
+  try{
+    const r=await fetch(`${FSB}/devices/${dev}?${FSK}`,{cache:"no-store"});
+    if(r.status===404){await devSave();return}
+    if(!r.ok)return;const j=await r.json();const f=j.fields||{};
+    const t=f.team&&f.team.stringValue?f.team.stringValue:null;
+    if(t&&!TEAMS.some(x=>x.id===t))await loadRoster();
+    if(t!==team){team=t;store.set("jd-team",t);route()}
+  }catch(e){}
+}
 if(team&&!TEAMS.some(t=>t.id===team))team=null;
+if(!myName)team=null;
 const doneKey=()=>"jd-done-"+team, passKey=()=>"jd-pass-"+team;
 const done=()=>store.get(doneKey(),[]), passed=()=>store.get(passKey(),[]);
 const cleared=id=>done().includes(id)||passed().includes(id);
@@ -168,7 +187,18 @@ function emit(){window.dispatchEvent(new CustomEvent("jd-progress",{detail:windo
 function teamTag(){const t=TEAMS.find(t=>t.id===team);const el=$("#teamTag");if(t){el.hidden=false;el.textContent=t.name}else el.hidden=true}
 
 function pickTeam(){
-  view.innerHTML=`<div class="card"><h2>조 QR을 찍어 주세요</h2><p>선생님이 나눠 준 <b>우리 조 QR</b>을 카메라로 찍으면 바로 시작돼요.</p><p class="muted">조는 선생님이 정해 줘요. QR이 없으면 담당 선생님께 말씀드려 주세요.</p></div>`;
+  if(!myName){
+    view.innerHTML=`<div class="card"><h2>이름을 적어 주세요</h2><p class="muted">선생님이 이름을 보고 조를 정해 줄 거예요.</p>
+    <input type="text" id="nm" maxlength="20" placeholder="예: 김민준" autocomplete="off"><div class="stack"><button type="button" id="nmGo">들어가기</button></div><p class="res" id="nmMsg"></p></div>`;
+    const go=async()=>{const v=$("#nm").value.trim();if(!v){$("#nmMsg").textContent="이름을 적어 주세요";return}
+      myName=v;store.set("jd-name",v);$("#nmGo").disabled=true;
+      if(!(await devSave()))$("#nmMsg").textContent="인터넷 연결을 확인해 주세요. 연결되면 자동으로 올라가요.";
+      pickTeam();devPoll()};
+    $("#nmGo").onclick=go;$("#nm").addEventListener("keydown",e=>{if(e.key==="Enter")go()});return;
+  }
+  view.innerHTML=`<div class="card"><h2>조 배정을 기다리는 중…</h2><p><b>${esc(myName)}</b>님, 선생님이 곧 조를 정해 줄 거예요. 정해지면 이 화면이 저절로 바뀌어요.</p><p class="muted">이 화면을 켜 둔 채로 기다려 주세요.</p>
+  <div class="stack"><button type="button" class="ghost" id="nmFix">이름 고치기</button></div></div>`;
+  $("#nmFix").onclick=()=>{myName="";store.set("jd-name","");pickTeam()};
 }
 
 function home(){
@@ -244,6 +274,8 @@ $("#closeSheet").onclick=()=>$("#sheet").classList.remove("on");
 $("#sheet").onclick=e=>{if(e.target.id==="sheet")$("#sheet").classList.remove("on")};
 addEventListener("hashchange",route);
 route();
+if(myName){devSave();devPoll()}
+setInterval(devPoll,4000);
 }
 </script>
 <script type="module" src="sync.js"></script>

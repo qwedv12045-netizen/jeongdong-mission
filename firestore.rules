@@ -5,6 +5,10 @@ service cloud.firestore {
     match /teams/{teamId} {
       allow read, write: if request.time < timestamp.date(2027, 1, 10);
     }
+    // 아이들 폰 목록(배정 대기)
+    match /devices/{devId} {
+      allow read, write: if request.time < timestamp.date(2027, 1, 10);
+    }
     // 현황판에서 정한 조 편성
     match /config/roster {
       allow read, write: if request.time < timestamp.date(2027, 1, 10);

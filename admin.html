@@ -35,7 +35,12 @@ input{font:inherit;font-size:20px;width:100%;min-height:50px;padding:8px 12px;bo
 .tag{background:var(--brick);color:#fff;font-family:Jua,sans-serif;font-size:15px;padding:3px 9px;border-radius:10px;white-space:nowrap;box-shadow:0 2px 6px rgb(0 0 0/.3);border:2px solid #fff}
 .tag.old{background:#888}
 #qr{display:grid;place-items:center;padding:10px;background:#fff}
-#qr{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+#qr{display:grid;place-items:center}
+#waiting .card{margin-bottom:12px;border-color:var(--sun);border-width:2px}
+.wrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--line)}
+.wrow b{flex:1 1 90px;font-size:18px}
+.wrow select{font:inherit;min-height:44px;border:2px solid var(--line);border-radius:10px;padding:4px 8px;flex:1 1 120px}
+.wrow button{flex:0 0 auto}
 .qrbox{border:1px solid var(--line);border-radius:12px;padding:10px;display:grid;justify-items:center;gap:4px}
 #qr img,#qr canvas{width:200px;height:200px}
 body{padding-bottom:env(safe-area-inset-bottom)}
@@ -74,26 +79,27 @@ body{padding-bottom:env(safe-area-inset-bottom)}
   <div id="map"></div>
   <div class="wrap">
     <p class="muted">회색 조는 3분 넘게 위치가 안 들어온 조예요. 조 폰 화면이 꺼졌을 수 있으니 전화해 보세요.</p>
+    <div id="waiting"></div>
     <div class="grid" id="teams"></div>
     <div class="row" style="margin-top:18px">
       <button id="editRoster" type="button">👥 조 편성하기</button>
-      <button class="ghost" id="showQr" type="button">조별 입장 QR 모두 보기</button>
+      <button class="ghost" id="showQr" type="button">아이들 입장 QR 보기</button>
       <button class="ghost" id="fit" type="button">모든 조 지도에 맞추기</button>
       <button class="ghost" id="wipe" type="button">여행 끝: 기록 모두 지우기</button>
     </div>
   </div>
 </div>
 <div class="sheet" id="qrSheet"><div class="card ed" style="text-align:center">
-  <h2>조별 입장 QR</h2><p class="muted">각 조 폰으로 자기 조 QR을 찍으면 그 조로 바로 들어가요. 조를 옮기려면 새 조의 QR을 다시 찍으면 돼요. 캡처해서 인쇄해도 돼요.</p><div id="qr"></div>
+  <h2>아이들 입장 QR</h2><p class="muted">모든 아이가 이 QR 하나로 들어와 이름을 적으면, 현황판 위쪽 "배정 대기"에 나타나요. 거기서 조를 골라 주세요. 캡처해서 인쇄해도 돼요.</p><div id="qr"></div>
   <button class="ghost" id="qrClose" type="button" style="width:100%">닫기</button></div></div>
 <div class="sheet" id="rosterSheet"><div class="card ed">
-  <h2>조 편성</h2><p class="muted">조 이름, 담당 선생님, 전화번호, 조원 이름을 적고 저장하세요. 저장한 뒤 "이 조 QR"이나 "조별 입장 QR 모두 보기"로 조마다 다른 QR을 나눠 주세요. 조원 이름은 쉼표나 줄바꿈으로 나눠 주세요.</p>
+  <h2>조 편성</h2><p class="muted">조 이름, 담당 선생님, 전화번호, 조원 이름을 적고 저장하세요. 아이들은 QR 하나로 들어오고, 현황판의 "배정 대기"에서 조를 정해 주면 돼요. 조원 이름은 쉼표나 줄바꿈으로 나눠 주세요.</p>
   <div id="rosterList"></div>
   <div class="row"><button class="ghost" id="addTeam" type="button">+ 조 추가</button></div>
   <p id="rosterMsg" class="muted"></p>
   <div class="row"><button class="ghost" id="rosterNo" type="button">닫기</button><button id="rosterSave" type="button">저장하기</button></div></div></div>
 <div class="sheet" id="wipeSheet"><div class="card" style="max-width:320px">
-  <h2>기록을 지울까요?</h2><p>모든 조의 진행 상황과 위치 기록이 지워져요. 되돌릴 수 없어요.</p>
+  <h2>기록을 지울까요?</h2><p>모든 조의 진행 상황, 위치 기록, 들어온 폰 목록이 지워져요. 조 편성은 남아요. 되돌릴 수 없어요.</p>
   <div class="row"><button class="ghost" id="wipeNo" type="button">취소</button><button id="wipeYes" type="button" style="background:var(--warn)">지우기</button></div></div></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -106,7 +112,7 @@ import { firebaseConfig, ADMIN_PIN, TEAM_PHONES } from "./config.js";
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const CHURCH = [37.5664, 126.9712];
-let map, markers = {}, teams = {}, db, ids = [], roster = [];
+let map, markers = {}, teams = {}, db, ids = [], roster = [], devices = {};
 const DEFAULT_ROSTER = ["t1","t2","t3","t4"].map((id, i) => ({ id, name: `${i + 1}조`, teacher: `${i + 1}조 선생님`, phone: TEAM_PHONES[id] || "", members: [] }));
 
 function gate() {
@@ -121,7 +127,25 @@ function ago(ms) {
   return s < 60 ? `${s}초 전` : s < 3600 ? `${Math.floor(s / 60)}분 전` : `${Math.floor(s / 3600)}시간 전`;
 }
 
+function renderWaiting() {
+  const wait = Object.entries(devices).filter(([, d]) => !d.team || !roster.some(r => r.id === d.team)).sort((x, y) => (x[1].at || 0) - (y[1].at || 0));
+  if (!wait.length) { $("#waiting").innerHTML = ""; return; }
+  const opts = roster.map(r => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join("");
+  $("#waiting").innerHTML = `<div class="card"><h2>🙋 배정 대기 ${wait.length}명</h2><p class="muted">QR로 들어온 아이들이에요. 조를 고르고 "배정"을 누르면 그 아이 화면이 바로 조 미션으로 바뀌어요.</p>
+    ${wait.map(([id, d]) => `<div class="wrow"><b>${esc(d.name || "이름 없음")}</b><select data-sel="${esc(id)}">${opts}</select><button type="button" data-as="${esc(id)}">배정</button><button type="button" class="ghost" data-del="${esc(id)}" aria-label="목록에서 지우기">✕</button></div>`).join("")}</div>`;
+  document.querySelectorAll("[data-as]").forEach(b => b.onclick = () => assign(b.dataset.as, document.querySelector(`[data-sel="${b.dataset.as}"]`).value));
+  document.querySelectorAll("#waiting [data-del]").forEach(b => b.onclick = async () => { try { await deleteDoc(doc(db, "devices", b.dataset.del)); } catch (e) { toast("지우기 실패"); } });
+}
+async function assign(devId, teamId) {
+  const d = devices[devId]; const list = JSON.parse(JSON.stringify(roster)); const t = list.find(x => x.id === teamId);
+  if (!d || !t) return;
+  t.members = t.members || []; if (d.name && !t.members.includes(d.name)) t.members.push(d.name);
+  for (const o of list) if (o.id !== teamId && o.members) o.members = o.members.filter(m => m !== d.name || Object.values(devices).some(x => x !== d && x.name === m && x.team === o.id));
+  try { await setDoc(doc(db, "devices", devId), { team: teamId }, { merge: true }); await saveRoster(list); toast(`${d.name}을(를) ${t.name}에 배정했어요`); }
+  catch (e) { toast("배정 실패: 인터넷 연결을 확인해 주세요"); console.warn(e); }
+}
 function render() {
+  renderWaiting();
   const order = roster.map(r => r.id);
   ids = [...order, ...Object.keys(teams).filter(id => !order.includes(id)).sort()];
   const info = id => roster.find(r => r.id === id) || {};
@@ -137,10 +161,9 @@ function render() {
       <div>${teams[id] ? `도장 ${(t.done || []).length}개 · 다음: ${esc(t.nextPlace || "-")}` : "아직 접속 안 함"}</div>
       <div class="${stale ? "bad" : "muted"}">📍 ${t.posAt ? "위치 " + ago(t.posAt) : "위치 없음"}${t.pos && t.pos.acc ? ` (오차 약 ${esc(t.pos.acc)}m)` : ""}</div>
       <div class="row">${t.pos ? `<button class="ghost" data-go="${esc(id)}" type="button">지도에서 보기</button>` : ""}
-      ${ph ? `<a class="btn call" href="tel:${ph}">전화</a>` : ""}<button class="ghost" data-qr="${esc(id)}" type="button">이 조 QR</button></div></div>`;
+      ${ph ? `<a class="btn call" href="tel:${ph}">전화</a>` : ""}</div></div>`;
   }).join("") : `<div class="card muted">아직 조가 없어요. "조 편성하기"로 조를 만들어 주세요.</div>`;
   document.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => removeMember(b.dataset.rm, +b.dataset.k));
-  document.querySelectorAll("[data-qr]").forEach(b => b.onclick = () => showQrs([b.dataset.qr]));
   document.querySelectorAll("[data-go]").forEach(b => b.onclick = () => { const t = teams[b.dataset.go]; map.setView([t.pos.lat, t.pos.lng], 18); window.scrollTo({ top: 0, behavior: "smooth" }); });
   for (const id of ids) {
     const t = teams[id]; if (!t || !t.pos) continue;
@@ -165,6 +188,7 @@ function start() {
     teams = {}; snap.forEach(d => { teams[d.id] = d.data(); });
     $("#live").textContent = "실시간 연결됨"; render();
   }, err => { $("#live").textContent = "연결 오류: 설정을 확인해 주세요"; console.warn(err); });
+  onSnapshot(collection(db, "devices"), snap => { devices = {}; snap.forEach(d => { devices[d.id] = d.data(); }); render(); }, err => console.warn(err));
   onSnapshot(doc(db, "config", "roster"), d => {
     try { const list = d.exists() ? JSON.parse(d.data().json || "[]") : []; roster = Array.isArray(list) && list.length ? list : DEFAULT_ROSTER; } catch (e) { roster = DEFAULT_ROSTER; }
     render();
@@ -180,7 +204,11 @@ async function removeMember(id, k) {
   if (!t || !t.members || !t.members[k]) return;
   const name = t.members[k]; t.members.splice(k, 1);
   roster = list; render();
-  try { await saveRoster(list); toast(`${name}을(를) ${t.name}에서 뺐어요`); } catch (e) { toast("저장 실패: 인터넷 연결을 확인해 주세요"); console.warn(e); }
+  try {
+    await saveRoster(list);
+    for (const [did, d] of Object.entries(devices)) if (d.team === id && d.name === name) await setDoc(doc(db, "devices", did), { team: null }, { merge: true });
+    toast(`${name}을(를) ${t.name}에서 뺐어요 (배정 대기로 돌아가요)`);
+  } catch (e) { toast("저장 실패: 인터넷 연결을 확인해 주세요"); console.warn(e); }
 }
 function toast(msg) {
   let el = document.getElementById("toast"); if (!el) { el = document.createElement("div"); el.id = "toast"; document.body.appendChild(el); }
@@ -222,11 +250,14 @@ function showQrs(list) {
   }
   $("#qrSheet").classList.add("on");
 }
-$("#showQr").onclick = () => showQrs(roster.map(r => r.id));
+$("#showQr").onclick = () => {
+  const url = new URL("./", location.href).href; $("#qr").innerHTML = `<div class="qrbox"><div class="code"></div><div class="muted" style="word-break:break-all">${esc(url)}</div></div>`;
+  new QRCode($("#qr .code"), { text: url, width: 440, height: 440, correctLevel: QRCode.CorrectLevel.M }); $("#qrSheet").classList.add("on");
+};
 $("#qrClose").onclick = () => $("#qrSheet").classList.remove("on");
 $("#wipe").onclick = () => $("#wipeSheet").classList.add("on");
 $("#wipeNo").onclick = () => $("#wipeSheet").classList.remove("on");
-$("#wipeYes").onclick = async () => { if (db) for (const id of Object.keys(teams)) { try { await deleteDoc(doc(db, "teams", id)); } catch (e) {} } $("#wipeSheet").classList.remove("on"); };
+$("#wipeYes").onclick = async () => { if (db) { for (const id of Object.keys(teams)) { try { await deleteDoc(doc(db, "teams", id)); } catch (e) {} } for (const id of Object.keys(devices)) { try { await deleteDoc(doc(db, "devices", id)); } catch (e) {} } } $("#wipeSheet").classList.remove("on"); };
 gate();
 </script>
 </body>
